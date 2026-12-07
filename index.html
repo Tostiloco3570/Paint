@@ -75,15 +75,15 @@
                             <i class="fa-solid fa-pencil"></i>
                             <span>Lápiz</span>
                         </button>
-                        <button class="tool-btn" data-tool="goma" title="Goma de borrar" disabled>
+                        <button class="tool-btn" data-tool="goma" title="Goma de borrar">
                             <i class="fa-solid fa-eraser"></i>
                             <span>Goma</span>
                         </button>
-                        <button class="tool-btn" data-tool="rellenar" title="Rellenar color" disabled>
+                        <button class="tool-btn" data-tool="rellenar" title="Rellenar color">
                             <i class="fa-solid fa-fill-drip"></i>
                             <span>Rellenar</span>
                         </button>
-                        <button class="tool-btn" data-tool="texto" title="Texto" disabled>
+                        <button class="tool-btn" data-tool="texto" title="Texto">
                             <i class="fa-solid fa-font"></i>
                             <span>Texto</span>
                         </button>
@@ -114,7 +114,7 @@
                             <i class="fa-solid fa-play fa-rotate-270"></i>
                             <span>Triángulo</span>
                         </button>
-                        <button class="tool-btn" data-tool="estrella" title="Estrella" disabled>
+                        <button class="tool-btn" data-tool="estrella" title="Estrella">
                             <i class="fa-regular fa-star"></i>
                             <span>Estrella</span>
                         </button>
@@ -129,27 +129,27 @@
                 <div class="tool-section">
                     <span class="section-title">Selección y Edición</span>
                     <div class="tool-grid">
-                        <button class="tool-btn" data-tool="seleccionar" id="btnSeleccionar" title="Seleccionar área" disabled>
+                        <button class="tool-btn" data-tool="seleccionar" id="btnSeleccionar" title="Seleccionar área">
                             <i class="fa-regular fa-object-ungroup"></i>
                             <span>Seleccionar</span>
                         </button>
-                        <button class="tool-btn" id="btnCopiar" title="Copiar selección" disabled>
+                        <button class="tool-btn" id="btnCopiar" title="Copiar selección">
                             <i class="fa-regular fa-copy"></i>
                             <span>Copiar</span>
                         </button>
-                        <button class="tool-btn" id="btnPegar" title="Pegar contenido copiado" disabled>
+                        <button class="tool-btn" id="btnPegar" title="Pegar contenido copiado">
                             <i class="fa-regular fa-paste"></i>
                             <span>Pegar</span>
                         </button>
-                        <button class="tool-btn" id="btnRecortar" title="Recortar lienzo a la selección" disabled>
+                        <button class="tool-btn" id="btnRecortar" title="Recortar lienzo a la selección">
                             <i class="fa-solid fa-crop-simple"></i>
                             <span>Recortar</span>
                         </button>
-                        <button class="tool-btn" id="btnRotarModal" title="Rotar selección o lienzo" disabled>
+                        <button class="tool-btn" id="btnRotarModal" title="Rotar selección o lienzo">
                             <i class="fa-solid fa-arrows-rotate"></i>
                             <span>Rotar</span>
                         </button>
-                        <button class="tool-btn" id="btnGirarModal" title="Redimensionar o escalar" disabled>
+                        <button class="tool-btn" id="btnGirarModal" title="Redimensionar o escalar">
                             <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
                             <span>Girar</span>
                         </button>
@@ -159,7 +159,7 @@
                 <!-- Módulo de graficación -->
                 <div class="tool-section">
                     <span class="section-title">Graficación de Datos</span>
-                    <button id="btnGraficarModal" class="action-card-btn" title="Crear gráfica de pastel o barras" disabled>
+                    <button id="btnGraficarModal" class="action-card-btn" title="Crear gráfica de pastel o barras">
                         <i class="fa-solid fa-chart-column"></i>
                         <div>
                             <strong>Graficar (5 datos)</strong>
@@ -490,10 +490,57 @@
                         <input type="number" id="factorAlto" value="120" min="10" max="500">
                     </div>
                 </div>
+                <div class="form-group">
+                    <label>Ajustes rápidos:</label>
+                    <div class="preset-buttons">
+                        <button type="button" class="btn-option scale-preset-btn" data-scale="80">Minimizar (80%)</button>
+                        <button type="button" class="btn-option scale-preset-btn" data-scale="100">Original (100%)</button>
+                        <button type="button" class="btn-option scale-preset-btn" data-scale="120">Maximizar (120%)</button>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn-secondary" data-close="modalGirar">Cancelar</button>
                 <button type="button" class="btn-primary" id="btnAplicarEscala">Aplicar Escala</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal para insertar texto -->
+    <div class="modal-overlay" id="modalTexto">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-font"></i> Insertar Texto</h3>
+                <button class="close-modal-btn" data-close="modalTexto">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="textoContenido">Texto a escribir:</label>
+                    <input type="text" id="textoContenido" placeholder="Escribe aquí tu texto...">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="textoTamano">Tamaño (px):</label>
+                        <input type="number" id="textoTamano" value="28" min="10" max="150">
+                    </div>
+                    <div class="form-group">
+                        <label for="textoFuente">Tipografía:</label>
+                        <select id="textoFuente">
+                            <option value="Arial, sans-serif">Arial</option>
+                            <option value="'Times New Roman', serif">Times New Roman</option>
+                            <option value="'Courier New', monospace">Courier New</option>
+                            <option value="Georgia, serif">Georgia</option>
+                        </select>
+                    </div>
+                </div>
+                <label class="checkbox-option">
+                    <input type="checkbox" id="textoNegrita">
+                    <span>Texto en negrita</span>
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close="modalTexto">Cancelar</button>
+                <button type="button" class="btn-primary" id="btnConfirmarTexto">Insertar Texto</button>
             </div>
         </div>
     </div>

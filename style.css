@@ -1153,3 +1153,40 @@ body.dark-mode .format-info strong {
         display: none;
     }
 }
+
+/* Estilos adicionales para opciones de modales y modo oscuro */
+.btn-option.active {
+    background-color: #eff6ff;
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+    font-weight: 600;
+}
+
+.form-group input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+body.dark-mode .btn-option {
+    background-color: #1f2937;
+    border-color: #374151;
+    color: #f9fafb;
+}
+
+body.dark-mode .btn-option:hover {
+    background-color: #374151;
+}
+
+body.dark-mode .btn-option.active {
+    background-color: #1e3a8a;
+    border-color: var(--primary-color);
+    color: #93c5fd;
+}
+
+body.dark-mode .data-row-input input[type="text"],
+body.dark-mode .data-row-input input[type="number"] {
+    background-color: #1f2937;
+    border-color: #374151;
+    color: #f9fafb;
+}
+

@@ -594,6 +594,7 @@ document.addEventListener('DOMContentLoaded', () => {
             img.onload = function() {
                 configurarLienzo(img.width, img.height, '#ffffff');
                 ctx.drawImage(img, 0, 0);
+                guardarEstado();
             };
             img.src = evento.target.result;
         };
@@ -658,4 +659,871 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.target === modal) cerrarModal(modal);
         });
     });
+
+    // ==========================================================================
+    // Continuación: Paint completo (Historial, Goma, Relleno, Texto, Estrella,
+    // Selección, Copiar, Pegar, Recortar, Transformaciones y Graficación)
+    // ==========================================================================
+
+    // Referencias a los botones y modales de las herramientas completas
+    const btnDeshacer = document.getElementById('btnDeshacer');
+    const btnRehacer = document.getElementById('btnRehacer');
+    const btnCopiar = document.getElementById('btnCopiar');
+    const btnPegar = document.getElementById('btnPegar');
+    const btnRecortar = document.getElementById('btnRecortar');
+    const btnRotarModal = document.getElementById('btnRotarModal');
+    const btnGirarModal = document.getElementById('btnGirarModal');
+    const btnGraficarModal = document.getElementById('btnGraficarModal');
+    const selectionMarquee = document.getElementById('selectionMarquee');
+
+    const modalGraficar = document.getElementById('modalGraficar');
+    const modalRotar = document.getElementById('modalRotar');
+    const modalGirar = document.getElementById('modalGirar');
+    const modalTexto = document.getElementById('modalTexto');
+
+    // Estado del historial para deshacer y rehacer
+    let historial = [];
+    let indiceHistorial = -1;
+    const MAX_HISTORIAL = 25;
+
+    // Estado para selección, portapapeles y pegado
+    let seleccionActiva = null;
+    let portapapeles = null;
+    let baseAntesDePegar = null;
+    let pegadoOffsetX = 0;
+    let pegadoOffsetY = 0;
+    let arrastrandoPegado = false;
+
+    // Coordenadas guardadas para insertar texto
+    let textoX = 0;
+    let textoY = 0;
+
+    function actualizarBotonesHistorial() {
+        if (btnDeshacer) btnDeshacer.disabled = (indiceHistorial <= 0);
+        if (btnRehacer) btnRehacer.disabled = (indiceHistorial >= historial.length - 1);
+    }
+
+    function guardarEstado() {
+        baseAntesDePegar = null;
+        historial = historial.slice(0, indiceHistorial + 1);
+        historial.push({
+            imagen: ctx.getImageData(0, 0, canvas.width, canvas.height),
+            ancho: canvas.width,
+            alto: canvas.height,
+            fondo: colorFondo
+        });
+        if (historial.length > MAX_HISTORIAL) {
+            historial.shift();
+        }
+        indiceHistorial = historial.length - 1;
+        actualizarBotonesHistorial();
+    }
+
+    function restaurarEstado(estado) {
+        if (!estado) return;
+        baseAntesDePegar = null;
+        arrastrandoPegado = false;
+        if (canvas.width !== estado.ancho || canvas.height !== estado.alto) {
+            canvas.width = estado.ancho;
+            canvas.height = estado.alto;
+            canvasPreview.width = estado.ancho;
+            canvasPreview.height = estado.alto;
+            dimensionesLienzo.innerHTML = estado.ancho + ' × ' + estado.alto + ' px';
+        }
+        colorFondo = estado.fondo;
+        ctx.putImageData(estado.imagen, 0, 0);
+        ocultarSeleccion();
+        actualizarBotonesHistorial();
+    }
+
+    function deshacer() {
+        if (indiceHistorial > 0) {
+            indiceHistorial--;
+            restaurarEstado(historial[indiceHistorial]);
+        }
+    }
+
+    function rehacer() {
+        if (indiceHistorial < historial.length - 1) {
+            indiceHistorial++;
+            restaurarEstado(historial[indiceHistorial]);
+        }
+    }
+
+    if (btnDeshacer) btnDeshacer.addEventListener('click', deshacer);
+    if (btnRehacer) btnRehacer.addEventListener('click', rehacer);
+
+    // Guardamos el lienzo inicial en blanco dentro del historial
+    guardarEstado();
+
+    // Guardar estado al limpiar o crear un nuevo lienzo
+    btnLimpiar.addEventListener('click', () => {
+        ocultarSeleccion();
+        guardarEstado();
+    });
+
+    document.getElementById('btnConfirmarNuevo').addEventListener('click', () => {
+        ocultarSeleccion();
+        guardarEstado();
+    });
+
+    // Atajos de teclado Ctrl+Z y Ctrl+Y
+    window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+            e.preventDefault();
+            deshacer();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+            e.preventDefault();
+            rehacer();
+        }
+    });
+
+    // Control visual del recuadro de selección
+    function mostrarSeleccion(x, y, w, h) {
+        if (!selectionMarquee) return;
+        const escalaX = canvas.clientWidth / canvas.width;
+        const escalaY = canvas.clientHeight / canvas.height;
+        selectionMarquee.style.left = Math.round(x * escalaX) + 'px';
+        selectionMarquee.style.top = Math.round(y * escalaY) + 'px';
+        selectionMarquee.style.width = Math.round(w * escalaX) + 'px';
+        selectionMarquee.style.height = Math.round(h * escalaY) + 'px';
+        selectionMarquee.style.display = 'block';
+    }
+
+    function ocultarSeleccion() {
+        seleccionActiva = null;
+        if (selectionMarquee) {
+            selectionMarquee.style.display = 'none';
+        }
+    }
+
+    // Limpiar selección al cambiar a herramientas de dibujo
+    toolButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (btn.dataset.tool !== 'seleccionar') {
+                ocultarSeleccion();
+            }
+            previewCtx.clearRect(0, 0, canvasPreview.width, canvasPreview.height);
+        });
+    });
+
+    // Algoritmo de relleno por área (Flood Fill) usando getImageData y putImageData
+    function hexARgba(hex) {
+        const limpio = hex.replace('#', '');
+        const r = parseInt(limpio.substring(0, 2), 16) || 0;
+        const g = parseInt(limpio.substring(2, 4), 16) || 0;
+        const b = parseInt(limpio.substring(4, 6), 16) || 0;
+        return [r, g, b, 255];
+    }
+
+    function rellenarArea(x, y) {
+        const ancho = canvas.width;
+        const alto = canvas.height;
+        const inicioX = Math.max(0, Math.min(ancho - 1, Math.floor(x)));
+        const inicioY = Math.max(0, Math.min(alto - 1, Math.floor(y)));
+
+        const datosImg = ctx.getImageData(0, 0, ancho, alto);
+        const pixeles = datosImg.data;
+        const idxInicio = (inicioY * ancho + inicioX) * 4;
+
+        const rBase = pixeles[idxInicio];
+        const gBase = pixeles[idxInicio + 1];
+        const bBase = pixeles[idxInicio + 2];
+        const aBase = pixeles[idxInicio + 3];
+
+        const [rNuevo, gNuevo, bNuevo, aNuevo] = hexARgba(color);
+
+        // Si el área ya tiene el mismo color no hacemos nada
+        if (Math.abs(rBase - rNuevo) <= 2 && Math.abs(gBase - gNuevo) <= 2 &&
+            Math.abs(bBase - bNuevo) <= 2 && Math.abs(aBase - aNuevo) <= 2) {
+            return;
+        }
+
+        const tolerancia = 28;
+        const visitado = new Uint8Array(ancho * alto);
+        const pilaX = new Int32Array(ancho * alto);
+        const pilaY = new Int32Array(ancho * alto);
+        let tope = 0;
+
+        pilaX[tope] = inicioX;
+        pilaY[tope] = inicioY;
+        tope++;
+        visitado[inicioY * ancho + inicioX] = 1;
+
+        while (tope > 0) {
+            tope--;
+            const px = pilaX[tope];
+            const py = pilaY[tope];
+            const idx = (py * ancho + px) * 4;
+
+            pixeles[idx] = rNuevo;
+            pixeles[idx + 1] = gNuevo;
+            pixeles[idx + 2] = bNuevo;
+            pixeles[idx + 3] = aNuevo;
+
+            // Revisar los 4 vecinos (arriba, abajo, izquierda, derecha)
+            const vecinos = [
+                [px + 1, py],
+                [px - 1, py],
+                [px, py + 1],
+                [px, py - 1]
+            ];
+
+            for (let i = 0; i < 4; i++) {
+                const nx = vecinos[i][0];
+                const ny = vecinos[i][1];
+                if (nx < 0 || nx >= ancho || ny < 0 || ny >= alto) continue;
+
+                const pos = ny * ancho + nx;
+                if (visitado[pos]) continue;
+
+                const nIdx = pos * 4;
+                if (Math.abs(pixeles[nIdx] - rBase) <= tolerancia &&
+                    Math.abs(pixeles[nIdx + 1] - gBase) <= tolerancia &&
+                    Math.abs(pixeles[nIdx + 2] - bBase) <= tolerancia &&
+                    Math.abs(pixeles[nIdx + 3] - aBase) <= tolerancia) {
+                    visitado[pos] = 1;
+                    pilaX[tope] = nx;
+                    pilaY[tope] = ny;
+                    tope++;
+                }
+            }
+        }
+
+        ctx.putImageData(datosImg, 0, 0);
+        guardarEstado();
+    }
+
+    // Herramienta Estrella agregada a dibujarFigura
+    const dibujarFiguraBase = dibujarFigura;
+    dibujarFigura = function(contexto, tipo, x0, y0, x1, y1) {
+        if (tipo === 'estrella') {
+            contexto.save();
+            contexto.strokeStyle = color;
+            contexto.fillStyle = color;
+            contexto.lineWidth = grosor;
+            contexto.lineJoin = 'round';
+            contexto.beginPath();
+
+            const centroX = (x0 + x1) / 2;
+            const centroY = (y0 + y1) / 2;
+            const radioExterno = Math.max(2, Math.hypot(x1 - x0, y1 - y0) / 2);
+            const radioInterno = radioExterno * 0.42;
+            const puntas = 5;
+            let rotacion = -Math.PI / 2;
+            const paso = Math.PI / puntas;
+
+            for (let i = 0; i < puntas * 2; i++) {
+                const r = (i % 2 === 0) ? radioExterno : radioInterno;
+                const vx = centroX + Math.cos(rotacion) * r;
+                const vy = centroY + Math.sin(rotacion) * r;
+                if (i === 0) {
+                    contexto.moveTo(vx, vy);
+                } else {
+                    contexto.lineTo(vx, vy);
+                }
+                rotacion += paso;
+            }
+
+            contexto.closePath();
+            if (relleno) {
+                contexto.fill();
+            } else {
+                contexto.stroke();
+            }
+            contexto.restore();
+            return;
+        }
+
+        dibujarFiguraBase(contexto, tipo, x0, y0, x1, y1);
+    };
+
+    // Extensión de los eventos de dibujo (Goma, Relleno, Texto, Selección, Pegar e Historial)
+    const iniciarAccionBase = iniciarAccion;
+    const moverAccionBase = moverAccion;
+    const finalizarAccionBase = finalizarAccion;
+
+    iniciarAccion = function(x, y) {
+        xInicio = x;
+        yInicio = y;
+        xUltimo = x;
+        yUltimo = y;
+
+        if (herramienta === 'rellenar') {
+            dibujando = false;
+            rellenarArea(x, y);
+            return;
+        }
+
+        if (herramienta === 'texto') {
+            dibujando = false;
+            textoX = x;
+            textoY = y;
+            // Marcamos el punto donde se insertará el texto
+            previewCtx.clearRect(0, 0, canvasPreview.width, canvasPreview.height);
+            dibujarPuntoGuia(previewCtx, textoX, textoY);
+            const inputTexto = document.getElementById('textoContenido');
+            if (inputTexto) inputTexto.value = '';
+            abrirModal(modalTexto);
+            if (inputTexto) setTimeout(() => inputTexto.focus(), 50);
+            return;
+        }
+
+        if (herramienta === 'goma') {
+            dibujando = true;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y);
+            ctx.strokeStyle = colorFondo;
+            ctx.lineWidth = grosor;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            return;
+        }
+
+        if (herramienta === 'seleccionar') {
+            ocultarSeleccion();
+            dibujando = true;
+            mostrarSeleccion(x, y, 0, 0);
+            return;
+        }
+
+        if (herramienta === 'pegar' && portapapeles && baseAntesDePegar) {
+            dibujando = true;
+            arrastrandoPegado = true;
+            if (seleccionActiva && x >= seleccionActiva.x && x <= seleccionActiva.x + seleccionActiva.w &&
+                y >= seleccionActiva.y && y <= seleccionActiva.y + seleccionActiva.h) {
+                pegadoOffsetX = x - seleccionActiva.x;
+                pegadoOffsetY = y - seleccionActiva.y;
+            } else {
+                pegadoOffsetX = Math.round(portapapeles.width / 2);
+                pegadoOffsetY = Math.round(portapapeles.height / 2);
+            }
+            moverAccion(x, y);
+            return;
+        }
+
+        iniciarAccionBase(x, y);
+    };
+
+    moverAccion = function(x, y) {
+        coordenadas.innerHTML = 'x : ' + x + ' | y : ' + y;
+
+        if (herramienta === 'rellenar' || herramienta === 'texto') {
+            return;
+        }
+
+        if (herramienta === 'goma' && dibujando) {
+            ctx.beginPath();
+            ctx.moveTo(xUltimo, yUltimo);
+            ctx.lineTo(x, y);
+            ctx.strokeStyle = colorFondo;
+            ctx.lineWidth = grosor;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            xUltimo = x;
+            yUltimo = y;
+            return;
+        }
+
+        if (herramienta === 'seleccionar' && dibujando) {
+            const sx = Math.min(xInicio, x);
+            const sy = Math.min(yInicio, y);
+            const sw = Math.abs(x - xInicio);
+            const sh = Math.abs(y - yInicio);
+            mostrarSeleccion(sx, sy, sw, sh);
+            return;
+        }
+
+        if (herramienta === 'pegar' && arrastrandoPegado && portapapeles && baseAntesDePegar) {
+            const nx = Math.max(0, Math.min(canvas.width - portapapeles.width, x - pegadoOffsetX));
+            const ny = Math.max(0, Math.min(canvas.height - portapapeles.height, y - pegadoOffsetY));
+            ctx.putImageData(baseAntesDePegar, 0, 0);
+            ctx.putImageData(portapapeles, nx, ny);
+            seleccionActiva = { x: nx, y: ny, w: portapapeles.width, h: portapapeles.height };
+            mostrarSeleccion(nx, ny, portapapeles.width, portapapeles.height);
+            return;
+        }
+
+        moverAccionBase(x, y);
+    };
+
+    finalizarAccion = function(x, y) {
+        if (herramienta === 'rellenar' || herramienta === 'texto') {
+            dibujando = false;
+            return;
+        }
+
+        if (herramienta === 'goma') {
+            if (!dibujando) return;
+            dibujando = false;
+            guardarEstado();
+            return;
+        }
+
+        if (herramienta === 'seleccionar') {
+            if (!dibujando) return;
+            dibujando = false;
+            const sx = Math.max(0, Math.min(xInicio, x));
+            const sy = Math.max(0, Math.min(yInicio, y));
+            const ex = Math.min(canvas.width, Math.max(xInicio, x));
+            const ey = Math.min(canvas.height, Math.max(yInicio, y));
+            const sw = ex - sx;
+            const sh = ey - sy;
+
+            if (sw >= 4 && sh >= 4) {
+                seleccionActiva = { x: sx, y: sy, w: sw, h: sh };
+                mostrarSeleccion(sx, sy, sw, sh);
+                infoHerramienta.innerHTML = 'Selección activa: ' + sw + ' × ' + sh + ' px';
+            } else {
+                ocultarSeleccion();
+                infoHerramienta.innerHTML = 'Herramienta: Seleccionar';
+            }
+            return;
+        }
+
+        if (herramienta === 'pegar' && arrastrandoPegado) {
+            dibujando = false;
+            arrastrandoPegado = false;
+            // Actualizamos el último paso del historial con la posición definitiva del pegado
+            if (indiceHistorial >= 0) {
+                historial[indiceHistorial].imagen = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            }
+            return;
+        }
+
+        if (herramienta === 'curva') {
+            const estabaAjustando = curvaAjustando;
+            finalizarAccionBase(x, y);
+            if (estabaAjustando) {
+                guardarEstado();
+            }
+            return;
+        }
+
+        const estabaDibujando = dibujando;
+        finalizarAccionBase(x, y);
+        if (estabaDibujando) {
+            guardarEstado();
+        }
+    };
+
+    // Lógica del modal de Texto (usando fillText y font de Canvas 2D)
+    function insertarTextoEnLienzo() {
+        const texto = document.getElementById('textoContenido').value;
+        const tamano = parseInt(document.getElementById('textoTamano').value, 10) || 28;
+        const fuente = document.getElementById('textoFuente').value || 'Arial, sans-serif';
+        const negrita = document.getElementById('textoNegrita').checked;
+
+        previewCtx.clearRect(0, 0, canvasPreview.width, canvasPreview.height);
+
+        if (texto && texto.trim() !== '') {
+            ctx.save();
+            ctx.fillStyle = color;
+            ctx.font = (negrita ? 'bold ' : '') + tamano + 'px ' + fuente;
+            ctx.textBaseline = 'middle';
+            ctx.fillText(texto, textoX, textoY);
+            ctx.restore();
+            guardarEstado();
+        }
+        cerrarModal(modalTexto);
+    }
+
+    const btnConfirmarTexto = document.getElementById('btnConfirmarTexto');
+    if (btnConfirmarTexto) {
+        btnConfirmarTexto.addEventListener('click', insertarTextoEnLienzo);
+    }
+
+    const inputTextoContenido = document.getElementById('textoContenido');
+    if (inputTextoContenido) {
+        inputTextoContenido.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                insertarTextoEnLienzo();
+            }
+        });
+    }
+
+    if (modalTexto) {
+        modalTexto.querySelectorAll('.close-modal-btn, .btn-secondary').forEach(btn => {
+            btn.addEventListener('click', () => {
+                previewCtx.clearRect(0, 0, canvasPreview.width, canvasPreview.height);
+            });
+        });
+        modalTexto.addEventListener('click', (e) => {
+            if (e.target === modalTexto) {
+                previewCtx.clearRect(0, 0, canvasPreview.width, canvasPreview.height);
+            }
+        });
+    }
+
+    // Copiar, Pegar y Recortar
+    if (btnCopiar) {
+        btnCopiar.addEventListener('click', () => {
+            if (!seleccionActiva) {
+                infoHerramienta.innerHTML = 'Primero selecciona un área para copiar';
+                return;
+            }
+            portapapeles = ctx.getImageData(seleccionActiva.x, seleccionActiva.y, seleccionActiva.w, seleccionActiva.h);
+            infoHerramienta.innerHTML = 'Área copiada (' + seleccionActiva.w + ' × ' + seleccionActiva.h + ' px)';
+            if (window.innerWidth <= 768) cerrarToolbarMobile();
+        });
+    }
+
+    if (btnPegar) {
+        btnPegar.addEventListener('click', () => {
+            if (!portapapeles) {
+                infoHerramienta.innerHTML = 'Primero copia un área antes de pegar';
+                return;
+            }
+            const fondoOriginal = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const px = Math.min(20, Math.max(0, canvas.width - portapapeles.width));
+            const py = Math.min(20, Math.max(0, canvas.height - portapapeles.height));
+
+            ctx.putImageData(portapapeles, px, py);
+            seleccionActiva = { x: px, y: py, w: portapapeles.width, h: portapapeles.height };
+            mostrarSeleccion(px, py, portapapeles.width, portapapeles.height);
+
+            toolButtons.forEach(b => b.classList.remove('active'));
+            herramienta = 'pegar';
+            infoHerramienta.innerHTML = 'Imagen pegada: arrástrala en el lienzo para moverla';
+            guardarEstado();
+            baseAntesDePegar = fondoOriginal;
+            if (window.innerWidth <= 768) cerrarToolbarMobile();
+        });
+    }
+
+    if (btnRecortar) {
+        btnRecortar.addEventListener('click', () => {
+            if (!seleccionActiva) {
+                infoHerramienta.innerHTML = 'Primero selecciona el área que deseas recortar';
+                return;
+            }
+            const recorte = ctx.getImageData(seleccionActiva.x, seleccionActiva.y, seleccionActiva.w, seleccionActiva.h);
+            configurarLienzo(seleccionActiva.w, seleccionActiva.h, colorFondo);
+            ctx.putImageData(recorte, 0, 0);
+            ocultarSeleccion();
+            guardarEstado();
+            infoHerramienta.innerHTML = 'Lienzo recortado a ' + canvas.width + ' × ' + canvas.height + ' px';
+            if (window.innerWidth <= 768) cerrarToolbarMobile();
+        });
+    }
+
+    // Transformaciones 2D: Rotar y Redimensionar / Girar (Práctica 12 adaptada al Canvas 2D)
+    if (btnRotarModal) {
+        btnRotarModal.addEventListener('click', () => {
+            abrirModal(modalRotar);
+            if (window.innerWidth <= 768) cerrarToolbarMobile();
+        });
+    }
+
+    if (modalRotar) {
+        const anguloManual = document.getElementById('anguloManual');
+        const botonesAngulo = modalRotar.querySelectorAll('.btn-option[data-angle]');
+
+        botonesAngulo.forEach(btn => {
+            btn.addEventListener('click', () => {
+                botonesAngulo.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                if (anguloManual) anguloManual.value = btn.dataset.angle;
+            });
+        });
+
+        document.getElementById('btnAplicarRotacion').addEventListener('click', () => {
+            const grados = parseFloat(anguloManual.value) || 0;
+            const rad = grados * Math.PI / 180;
+            const cos = Math.abs(Math.cos(rad));
+            const sin = Math.abs(Math.sin(rad));
+
+            if (seleccionActiva) {
+                // Rotar solo el área seleccionada alrededor de su centro
+                const { x, y, w, h } = seleccionActiva;
+                const temp = document.createElement('canvas');
+                temp.width = w;
+                temp.height = h;
+                temp.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
+
+                ctx.fillStyle = colorFondo;
+                ctx.fillRect(x, y, w, h);
+
+                const cx = x + w / 2;
+                const cy = y + h / 2;
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(rad);
+                ctx.drawImage(temp, -w / 2, -h / 2);
+                ctx.restore();
+
+                const rw = Math.round(w * cos + h * sin);
+                const rh = Math.round(w * sin + h * cos);
+                const nx = Math.max(0, Math.round(cx - rw / 2));
+                const ny = Math.max(0, Math.round(cy - rh / 2));
+                const nw = Math.min(canvas.width - nx, rw);
+                const nh = Math.min(canvas.height - ny, rh);
+
+                if (nw >= 4 && nh >= 4) {
+                    seleccionActiva = { x: nx, y: ny, w: nw, h: nh };
+                    mostrarSeleccion(nx, ny, nw, nh);
+                } else {
+                    ocultarSeleccion();
+                }
+            } else {
+                // Rotar todo el lienzo ajustando dimensiones si es necesario
+                const oldW = canvas.width;
+                const oldH = canvas.height;
+                const temp = document.createElement('canvas');
+                temp.width = oldW;
+                temp.height = oldH;
+                temp.getContext('2d').drawImage(canvas, 0, 0);
+
+                const nuevoW = Math.max(10, Math.round(oldW * cos + oldH * sin));
+                const nuevoH = Math.max(10, Math.round(oldW * sin + oldH * cos));
+
+                configurarLienzo(nuevoW, nuevoH, colorFondo);
+                ctx.save();
+                ctx.translate(nuevoW / 2, nuevoH / 2);
+                ctx.rotate(rad);
+                ctx.drawImage(temp, -oldW / 2, -oldH / 2);
+                ctx.restore();
+            }
+
+            guardarEstado();
+            cerrarModal(modalRotar);
+        });
+    }
+
+    if (btnGirarModal) {
+        btnGirarModal.addEventListener('click', () => {
+            abrirModal(modalGirar);
+            if (window.innerWidth <= 768) cerrarToolbarMobile();
+        });
+    }
+
+    if (modalGirar) {
+        const escalaOpcion = document.getElementById('escalaOpcion');
+        const factorAncho = document.getElementById('factorAncho');
+        const factorAlto = document.getElementById('factorAlto');
+
+        function actualizarInputsEscala() {
+            const modo = escalaOpcion.value;
+            factorAncho.disabled = (modo === 'alto');
+            factorAlto.disabled = (modo === 'ancho');
+        }
+
+        escalaOpcion.addEventListener('change', actualizarInputsEscala);
+        actualizarInputsEscala();
+
+        modalGirar.querySelectorAll('.scale-preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const val = btn.dataset.scale;
+                if (!factorAncho.disabled) factorAncho.value = val;
+                if (!factorAlto.disabled) factorAlto.value = val;
+            });
+        });
+
+        document.getElementById('btnAplicarEscala').addEventListener('click', () => {
+            const modo = escalaOpcion.value;
+            const fx = (modo === 'alto') ? 1 : Math.min(5, Math.max(0.1, (parseFloat(factorAncho.value) || 100) / 100));
+            const fy = (modo === 'ancho') ? 1 : Math.min(5, Math.max(0.1, (parseFloat(factorAlto.value) || 100) / 100));
+
+            if (seleccionActiva) {
+                const { x, y, w, h } = seleccionActiva;
+                const temp = document.createElement('canvas');
+                temp.width = w;
+                temp.height = h;
+                temp.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
+
+                ctx.fillStyle = colorFondo;
+                ctx.fillRect(x, y, w, h);
+
+                const nw = Math.max(2, Math.round(w * fx));
+                const nh = Math.max(2, Math.round(h * fy));
+                ctx.drawImage(temp, 0, 0, w, h, x, y, nw, nh);
+
+                seleccionActiva = { x, y, w: nw, h: nh };
+                mostrarSeleccion(x, y, nw, nh);
+            } else {
+                const oldW = canvas.width;
+                const oldH = canvas.height;
+                const temp = document.createElement('canvas');
+                temp.width = oldW;
+                temp.height = oldH;
+                temp.getContext('2d').drawImage(canvas, 0, 0);
+
+                const nw = Math.max(10, Math.round(oldW * fx));
+                const nh = Math.max(10, Math.round(oldH * fy));
+                configurarLienzo(nw, nh, colorFondo);
+                ctx.drawImage(temp, 0, 0, oldW, oldH, 0, 0, nw, nh);
+            }
+
+            guardarEstado();
+            cerrarModal(modalGirar);
+        });
+    }
+
+    // Módulo de Graficación (Barras y Pastel con 5 datos directamente en el canvas)
+    if (btnGraficarModal) {
+        btnGraficarModal.addEventListener('click', () => {
+            abrirModal(modalGraficar);
+            if (window.innerWidth <= 768) cerrarToolbarMobile();
+        });
+    }
+
+    const btnInsertarGrafica = document.getElementById('btnInsertarGrafica');
+    if (btnInsertarGrafica) {
+        btnInsertarGrafica.addEventListener('click', () => {
+            const tipo = document.getElementById('tipoGrafica').value;
+            const titulo = document.getElementById('tituloGrafica').value.trim() || 'Reporte de Datos';
+
+            const datos = [];
+            for (let i = 1; i <= 5; i++) {
+                const etiqueta = document.getElementById('lbl' + i).value.trim() || ('Dato ' + i);
+                const valor = Math.max(0, parseFloat(document.getElementById('val' + i).value) || 0);
+                const col = document.getElementById('col' + i).value || '#2563eb';
+                datos.push({ etiqueta, valor, color: col });
+            }
+
+            const margen = Math.min(40, Math.round(canvas.width * 0.05));
+            const cardX = margen;
+            const cardY = margen;
+            const cardW = canvas.width - margen * 2;
+            const cardH = canvas.height - margen * 2;
+
+            ctx.save();
+
+            // Fondo limpio tipo tarjeta para la gráfica
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(cardX, cardY, cardW, cardH);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+            // Título de la gráfica
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 20px Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(titulo, cardX + cardW / 2, cardY + 34);
+
+            if (tipo === 'barras') {
+                const maxVal = Math.max(...datos.map(d => d.valor), 1);
+                const padIzq = 65;
+                const padDer = 30;
+                const padSup = 65;
+                const padInf = 55;
+
+                const areaX = cardX + padIzq;
+                const areaY = cardY + padSup;
+                const areaW = Math.max(100, cardW - padIzq - padDer);
+                const areaH = Math.max(80, cardH - padSup - padInf);
+
+                // Líneas horizontales de guía y valores del eje Y
+                ctx.font = '12px Arial, sans-serif';
+                ctx.lineWidth = 1;
+                for (let s = 0; s <= 4; s++) {
+                    const ratio = s / 4;
+                    const gy = areaY + areaH - areaH * ratio;
+                    ctx.strokeStyle = '#e2e8f0';
+                    ctx.beginPath();
+                    ctx.moveTo(areaX, gy);
+                    ctx.lineTo(areaX + areaW, gy);
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#64748b';
+                    ctx.textAlign = 'right';
+                    ctx.fillText(Math.round(maxVal * ratio), areaX - 8, gy + 4);
+                }
+
+                // Ejes principales
+                ctx.strokeStyle = '#475569';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(areaX, areaY);
+                ctx.lineTo(areaX, areaY + areaH);
+                ctx.lineTo(areaX + areaW, areaY + areaH);
+                ctx.stroke();
+
+                // Dibujo de las 5 barras
+                const pasoX = areaW / datos.length;
+                const anchoBarra = Math.max(16, pasoX * 0.56);
+
+                datos.forEach((item, idx) => {
+                    const alturaBarra = (item.valor / maxVal) * areaH;
+                    const bx = areaX + idx * pasoX + (pasoX - anchoBarra) / 2;
+                    const by = areaY + areaH - alturaBarra;
+
+                    ctx.fillStyle = item.color;
+                    ctx.fillRect(bx, by, anchoBarra, alturaBarra);
+
+                    ctx.fillStyle = '#1e293b';
+                    ctx.font = 'bold 12px Arial, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(item.valor, bx + anchoBarra / 2, by - 6);
+
+                    ctx.fillStyle = '#334155';
+                    ctx.font = '12px Arial, sans-serif';
+                    ctx.fillText(item.etiqueta, bx + anchoBarra / 2, areaY + areaH + 20, pasoX - 6);
+                });
+            } else {
+                // Gráfica de pastel (circular) con sectores y leyenda
+                const total = datos.reduce((acc, d) => acc + d.valor, 0) || 1;
+                const espacioDisponibleH = cardH - 70;
+                const radio = Math.max(40, Math.min(cardW * 0.24, espacioDisponibleH * 0.42));
+                const cx = cardX + Math.round(cardW * 0.34);
+                const cy = cardY + 55 + Math.round(espacioDisponibleH / 2);
+
+                let anguloInicio = -Math.PI / 2;
+
+                datos.forEach(item => {
+                    const fraccion = item.valor / total;
+                    const anguloPorcion = fraccion * Math.PI * 2;
+                    const anguloMedio = anguloInicio + anguloPorcion / 2;
+
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.arc(cx, cy, radio, anguloInicio, anguloInicio + anguloPorcion);
+                    ctx.closePath();
+                    ctx.fillStyle = item.color;
+                    ctx.fill();
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    if (fraccion >= 0.05) {
+                        const tx = cx + Math.cos(anguloMedio) * (radio * 0.62);
+                        const ty = cy + Math.sin(anguloMedio) * (radio * 0.62);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = 'bold 12px Arial, sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.fillText(Math.round(fraccion * 100) + '%', tx, ty + 4);
+                    }
+
+                    anguloInicio += anguloPorcion;
+                });
+
+                // Leyenda lateral con los 5 datos
+                const legX = cx + radio + 30;
+                const legYInicio = cy - (datos.length * 30) / 2 + 10;
+                const maxAnchoLeyenda = Math.max(50, cardX + cardW - legX - 30);
+
+                ctx.textAlign = 'left';
+                datos.forEach((item, idx) => {
+                    const ly = legYInicio + idx * 32;
+                    const porcentaje = ((item.valor / total) * 100).toFixed(1);
+
+                    ctx.fillStyle = item.color;
+                    ctx.fillRect(legX, ly - 12, 16, 16);
+
+                    ctx.fillStyle = '#1e293b';
+                    ctx.font = '13px Arial, sans-serif';
+                    ctx.fillText(item.etiqueta + ': ' + item.valor + ' (' + porcentaje + '%)', legX + 24, ly, maxAnchoLeyenda);
+                });
+            }
+
+            ctx.restore();
+            guardarEstado();
+            cerrarModal(modalGraficar);
+            infoHerramienta.innerHTML = 'Gráfica insertada en el lienzo';
+        });
+    }
 });

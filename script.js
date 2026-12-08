@@ -659,12 +659,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.target === modal) cerrarModal(modal);
         });
     });
-
-    // ==========================================================================
-    // Continuación: Paint completo (Historial, Goma, Relleno, Texto, Estrella,
-    // Selección, Copiar, Pegar, Recortar, Transformaciones y Graficación)
-    // ==========================================================================
-
     // Referencias a los botones y modales de las herramientas completas
     const btnDeshacer = document.getElementById('btnDeshacer');
     const btnRehacer = document.getElementById('btnRehacer');

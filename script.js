@@ -1153,22 +1153,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Copiar, Pegar y Recortar
+    function copiarSeleccion(mensaje) {
+        if (!seleccionActiva) {
+            infoHerramienta.innerHTML = 'Primero selecciona un área';
+            return false;
+        }
+        portapapeles = ctx.getImageData(seleccionActiva.x, seleccionActiva.y, seleccionActiva.w, seleccionActiva.h);
+        infoHerramienta.innerHTML = mensaje + ' (' + seleccionActiva.w + ' × ' + seleccionActiva.h + ' px)';
+        return true;
+    }
+
     if (btnCopiar) {
         btnCopiar.addEventListener('click', () => {
-            if (!seleccionActiva) {
-                infoHerramienta.innerHTML = 'Primero selecciona un área para copiar';
-                return;
+            if (copiarSeleccion('Área copiada') && window.innerWidth <= 768) {
+                cerrarToolbarMobile();
             }
-            portapapeles = ctx.getImageData(seleccionActiva.x, seleccionActiva.y, seleccionActiva.w, seleccionActiva.h);
-            infoHerramienta.innerHTML = 'Área copiada (' + seleccionActiva.w + ' × ' + seleccionActiva.h + ' px)';
-            if (window.innerWidth <= 768) cerrarToolbarMobile();
         });
     }
 
     if (btnPegar) {
         btnPegar.addEventListener('click', () => {
             if (!portapapeles) {
-                infoHerramienta.innerHTML = 'Primero copia un área antes de pegar';
+                infoHerramienta.innerHTML = 'Primero copia o recorta un área antes de pegar';
                 return;
             }
             const fondoOriginal = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -1190,16 +1196,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnRecortar) {
         btnRecortar.addEventListener('click', () => {
-            if (!seleccionActiva) {
-                infoHerramienta.innerHTML = 'Primero selecciona el área que deseas recortar';
-                return;
-            }
-            const recorte = ctx.getImageData(seleccionActiva.x, seleccionActiva.y, seleccionActiva.w, seleccionActiva.h);
-            configurarLienzo(seleccionActiva.w, seleccionActiva.h, colorFondo);
-            ctx.putImageData(recorte, 0, 0);
+            const area = seleccionActiva;
+            if (!copiarSeleccion('Área recortada')) return;
+
+            ctx.fillStyle = colorFondo;
+            ctx.fillRect(area.x, area.y, area.w, area.h);
             ocultarSeleccion();
             guardarEstado();
-            infoHerramienta.innerHTML = 'Lienzo recortado a ' + canvas.width + ' × ' + canvas.height + ' px';
             if (window.innerWidth <= 768) cerrarToolbarMobile();
         });
     }
@@ -1285,6 +1288,56 @@ document.addEventListener('DOMContentLoaded', () => {
             guardarEstado();
             cerrarModal(modalRotar);
         });
+
+        // Modo espejo horizontal y vertical usando scale(-1, 1) y scale(1, -1)
+        function aplicarEspejo(sx, sy, etiqueta) {
+            if (seleccionActiva) {
+                const { x, y, w, h } = seleccionActiva;
+                const temp = document.createElement('canvas');
+                temp.width = w;
+                temp.height = h;
+                temp.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
+
+                ctx.fillStyle = colorFondo;
+                ctx.fillRect(x, y, w, h);
+
+                ctx.save();
+                ctx.translate(x + w / 2, y + h / 2);
+                ctx.scale(sx, sy);
+                ctx.drawImage(temp, -w / 2, -h / 2);
+                ctx.restore();
+            } else {
+                const w = canvas.width;
+                const h = canvas.height;
+                const temp = document.createElement('canvas');
+                temp.width = w;
+                temp.height = h;
+                temp.getContext('2d').drawImage(canvas, 0, 0);
+
+                ctx.fillStyle = colorFondo;
+                ctx.fillRect(0, 0, w, h);
+
+                ctx.save();
+                ctx.translate(w / 2, h / 2);
+                ctx.scale(sx, sy);
+                ctx.drawImage(temp, -w / 2, -h / 2);
+                ctx.restore();
+            }
+
+            guardarEstado();
+            cerrarModal(modalRotar);
+            infoHerramienta.innerHTML = etiqueta + ' aplicado';
+        }
+
+        const btnEspejoHorizontal = document.getElementById('btnEspejoHorizontal');
+        const btnEspejoVertical = document.getElementById('btnEspejoVertical');
+
+        if (btnEspejoHorizontal) {
+            btnEspejoHorizontal.addEventListener('click', () => aplicarEspejo(-1, 1, 'Espejo horizontal'));
+        }
+        if (btnEspejoVertical) {
+            btnEspejoVertical.addEventListener('click', () => aplicarEspejo(1, -1, 'Espejo vertical'));
+        }
     }
 
     if (btnGirarModal) {

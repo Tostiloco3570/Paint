@@ -141,11 +141,11 @@
                             <i class="fa-regular fa-paste"></i>
                             <span>Pegar</span>
                         </button>
-                        <button class="tool-btn" id="btnRecortar" title="Recortar lienzo a la selección">
+                        <button class="tool-btn" id="btnRecortar" title="Recortar selección (copia y limpia el área)">
                             <i class="fa-solid fa-crop-simple"></i>
                             <span>Recortar</span>
                         </button>
-                        <button class="tool-btn" id="btnRotarModal" title="Rotar selección o lienzo">
+                        <button class="tool-btn" id="btnRotarModal" title="Rotar o aplicar modo espejo">
                             <i class="fa-solid fa-arrows-rotate"></i>
                             <span>Rotar</span>
                         </button>
@@ -451,9 +451,20 @@
                     <button type="button" class="btn-option" data-angle="180">↻ 180° Media vuelta</button>
                     <button type="button" class="btn-option" data-angle="270">↺ 270° Antihorario</button>
                 </div>
-                <div class="form-group mt-3">
+                <div class="form-group" style="margin-top: 14px;">
                     <label for="anguloManual">O escribe el ángulo exacto (°):</label>
                     <input type="number" id="anguloManual" value="45" min="-360" max="360">
+                </div>
+                <div class="form-group">
+                    <label>Modo Espejo (Voltear):</label>
+                    <div class="preset-buttons">
+                        <button type="button" class="btn-option" id="btnEspejoHorizontal">
+                            <i class="fa-solid fa-left-right"></i> Espejo Horizontal
+                        </button>
+                        <button type="button" class="btn-option" id="btnEspejoVertical">
+                            <i class="fa-solid fa-up-down"></i> Espejo Vertical
+                        </button>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
